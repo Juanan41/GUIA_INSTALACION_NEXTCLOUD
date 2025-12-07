@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Guía de Instalación Nextcloud</title>
+    <style>
+        body {
+            background-color: #0d1117;
+            color: #e6edf3;
+            font-family: Arial, Helvetica, sans-serif;
+            margin: 0;
+            padding: 0;
+            line-height: 1.6;
+        }
+
+        header {
+            background: #161b22;
+            padding: 20px;
+            text-align: center;
+            border-bottom: 1px solid #30363d;
+        }
+
+        h1,
+        h2,
+        h3,
+        h4 {
+            color: #58a6ff;
+        }
+
+        .container {
+            width: 90%;
+            max-width: 1100px;
+            margin: auto;
+            padding: 20px;
+        }
+
+        pre {
+            background: #161b22;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            border: 1px solid #30363d;
+        }
+
+        code {
+            color: #79c0ff;
+            font-family: "Courier New", monospace;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+
+        table,
+        th,
+        td {
+            border: 1px solid #30363d;
+        }
+
+        th,
+        td {
+            padding: 10px;
+            text-align: left;
+        }
+
+        th {
+            background: #21262d;
+        }
+
+        .section {
+            margin-bottom: 50px;
+        }
+
+        .box-note {
+            background: #1c2128;
+            border-left: 4px solid #58a6ff;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <h1>Guía de Instalación de Nextcloud en Nginx (LEMP)</h1>
+    </header>
+
+    <div class="container">
+
+        <div class="section">
+            <h2>1. Decisiones de Arquitectura del Proyecto</h2>
+            <table>
+                <tr>
+                    <th>Componente</th>
+                    <th>Elección</th>
+                    <th>Justificación</th>
+                </tr>
+                <tr>
+                    <td>SGD / Docman</td>
+                    <td>Nextcloud</td>
+                    <td>Solución de código abierto para almacenamiento y colaboración.</td>
+                </tr>
+                <tr>
+                    <td>Sistema Operativo</td>
+                    <td>Ubuntu 22.04 LTS</td>
+                    <td>Base robusta para VM, WSL2 o VPS.</td>
+                </tr>
+                <tr>
+                    <td>Servidor Web</td>
+                    <td>Nginx</td>
+                    <td>Mejor rendimiento para archivos estáticos.</td>
+                </tr>
+                <tr>
+                    <td>Base de Datos</td>
+                    <td>MariaDB</td>
+                    <td>Compatible con MySQL.</td>
+                </tr>
+                <tr>
+                    <td>Dominio</td>
+                    <td>docman.su_dominio.es</td>
+                    <td>Reemplazar por dominio real.</td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="section">
+            <h2>2. Preparación del Servidor Base (Ubuntu 22.04)</h2>
+            <h3>2.1. Actualización del Sistema</h3>
+            <pre><code>sudo apt update
+sudo apt upgrade -y</code></pre>
+
+            <h3>2.2. Instalación de Nginx, MariaDB y PHP</h3>
+            <pre><code>sudo apt install nginx -y
+sudo apt install mariadb-server -y
+sudo apt install php-fpm php-mysql php-cli php-gd php-curl php-intl php-mbstring php-xml php-zip php-apcu php-imagick -y</code></pre>
+
+            <h3>2.3. Configuración de MariaDB</h3>
+            <pre><code>sudo mysql_secure_installation
+sudo mysql
+CREATE DATABASE nextcloud_db CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+CREATE USER 'nextcloud_user'@'localhost' IDENTIFIED BY 'SU_CONTRASEÑA_SEGURA';
+GRANT ALL PRIVILEGES ON nextcloud_db.* TO 'nextcloud_user'@'localhost';
+FLUSH PRIVILEGES;
+EXIT;</code></pre>
+        </div>
+
+        <div class="section">
+            <h2>3. Instalación de Nextcloud y Permisos</h2>
+            <h3>3.1. Descarga</h3>
+            <pre><code>cd /tmp
+wget https://download.nextcloud.com/server/releases/latest.zip
+sudo apt install unzip -y
+sudo unzip latest.zip
+sudo mv nextcloud /var/www/</code></pre>
+
+            <h3>3.2. Permisos</h3>
+            <pre><code>sudo chown -R www-data:www-data /var/www/nextcloud/
+sudo find /var/www/nextcloud/ -type d -exec chmod 750 {} \;
+sudo find /var/www/nextcloud/ -type f -exec chmod 640 {} \;</code></pre>
+        </div>
+
+        <div class="section">
+            <h2>4. Configuración de Nginx</h2>
+            <h3>4.1. Crear Virtual Host</h3>
+            <pre><code>sudo rm /etc/nginx/sites-enabled/default
+sudo nano /etc/nginx/sites-available/nextcloud.conf</code></pre>
+
+            <pre><code>upstream php-handler {
+    server unix:/run/php/php-fpm.sock;
+}
+server {
+    listen 80;
+    server_name docman.su_dominio.es;
+    root /var/www/nextcloud;
+    location ~ ^/(?:build|tests|config|lib|3rdparty|templates|data)/ {
+        deny all;
+    }
+    location ~ ^/(?:updater|ocdata)/ { deny all; }
+    index index.php index.html /index.php;
+    location / {
+        try_files $uri $uri/ /index.php$is_args$args;
+    }
+    location ~ \.php(?:$|/) {
+        fastcgi_split_path_info ^(.+?\.php)(/.*)$;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        fastcgi_param PATH_INFO $fastcgi_path_info;
+        fastcgi_pass php-handler;
+    }
+}</code></pre>
+
+            <h3>4.2. Reiniciar Servicios</h3>
+            <pre><code>sudo ln -s /etc/nginx/sites-available/nextcloud.conf /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl restart nginx
+sudo systemctl restart php8.x-fpm</code></pre>
+        </div>
+
+        <div class="section">
+            <h2>5. Finalización por Navegador</h2>
+            <p>Accede en el navegador:</p>
+            <pre><code>http://docman.su_dominio.es</code></pre>
+            <p>Rellena los datos de la base de datos y crea tu usuario administrador.</p>
+        </div>
+
+        <div class="box-note">
+            Recuerda: En producción debes activar HTTPS usando Let's Encrypt (Certbot).
+        </div>
+
+    </div>
+</body>
+
+</html>
